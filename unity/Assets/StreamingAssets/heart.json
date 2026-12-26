@@ -1,0 +1,13 @@
+{
+ "users":[{"role":"Student","pin":"1234"},{"role":"Teacher","pin":"5678"}],
+ "parts":[
+  {"id":"RA","name":"Right Atrium","info":"Receives oxygen-poor blood\nfrom the body."},
+  {"id":"RV","name":"Right Ventricle","info":"Pumps blood to the lungs."},
+  {"id":"LA","name":"Left Atrium","info":"Receives oxygen-rich blood\nfrom the lungs."},
+  {"id":"LV","name":"Left Ventricle","info":"Pumps blood to the body.\nIt has the thickest wall."},
+  {"id":"AO","name":"Aorta","info":"Carries oxygen-rich blood\nto the body."},
+  {"id":"PA","name":"Pulmonary Artery","info":"Carries oxygen-poor blood\nto the lungs."},
+  {"id":"VC","name":"Vena Cava","info":"Returns blood from the body\nto the right atrium."},
+  {"id":"PV","name":"Pulmonary Veins","info":"Return blood from the lungs\nto the left atrium."}
+ ]
+}
