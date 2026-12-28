@@ -1,6 +1,5 @@
 using System.Collections;
 using System.Collections.Generic;
-using System.IO;
 using UnityEngine;
 using UnityEngine.Networking;
 using UnityEngine.XR;
@@ -8,18 +7,24 @@ using UnityEngine.XR;
 // Attach to one empty GameObject in an empty scene. Everything else is created here.
 public class HeartApp : MonoBehaviour, IHeartObserver
 {
-    [System.Serializable] class User { public string role, pin; }
-    [System.Serializable] class Part { public string id, name, info; }
-    [System.Serializable] class Data { public User[] users; public Part[] parts; }
+    [System.Serializable] class Part { public string name, partType, description, function, modelReference; }
+    [System.Serializable] class Data { public Part[] parts; }
+    [System.Serializable] class Creds { public string username, email, password; }
+    [System.Serializable] class Session { public string accessToken; }
 
-    // Empty = local mock file. Later: put your backend URL here.
-    public string apiUrl = "";
+    // On a headset use your deployed HTTPS URL (localhost means the headset itself).
+    public string apiUrl = "http://localhost:3000";
+    public string demoPin = "2468";
 
     readonly HeartSelection selection = new HeartSelection();
     readonly Dictionary<Collider, System.Action> buttons = new Dictionary<Collider, System.Action>();
-    Camera cam; Transform rig, laser, pivot, loginPanel;
+    Camera cam; Transform rig, laser, pivot, loginPanel, pinPanel;
     HeartModel heart; TextMesh status, info, pinText;
-    Data data; string role = "Student", pin = ""; bool busy, wasPressed, rigPlaced;
+    Data data; string token, pin = ""; bool busy, wasPressed, rigPlaced;
+    readonly string[] field = { "", "", "" }; readonly TextMesh[] fieldText = new TextMesh[3];
+    static readonly string[] Names = { "Name (register only)", "Email", "Password" };
+    static readonly string[] Demo = { "RA", "TRI", "RV", "PUL", "LA", "MIT", "LV", "AOR" };
+    int active = 1, step; TouchScreenKeyboard keyboard;
     Vector3 lastMouse;
 
     void Start()
@@ -39,7 +44,7 @@ public class HeartApp : MonoBehaviour, IHeartObserver
         l.GetComponent<Collider>().enabled = false;
         laser = l.transform; laser.gameObject.SetActive(false);
 
-        status = Label(transform, "Choose a role and enter your PIN", new Vector3(0, .75f, 2), Color.white);
+        status = Label(transform, "Log in or register", new Vector3(0, .75f, 2), Color.white);
         info = Label(transform, "", new Vector3(1.05f, .2f, 2), Color.white);
         BuildLogin();
         selection.Subscribe(this);
@@ -73,55 +78,79 @@ public class HeartApp : MonoBehaviour, IHeartObserver
     {
         loginPanel = new GameObject("Login").transform;
         loginPanel.position = new Vector3(0, 0, 2);
-        pinText = Label(loginPanel, "Student  PIN: ", new Vector3(0, .5f, 0), Color.cyan);
-        Button(loginPanel, "Student", new Vector3(-.25f, .3f, 0), .45f, () => SetRole("Student"));
-        Button(loginPanel, "Teacher", new Vector3(.25f, .3f, 0), .45f, () => SetRole("Teacher"));
-        for (int n = 1; n <= 9; n++)
+        for (int n = 0; n < 3; n++)
         {
-            string d = n.ToString();
-            Button(loginPanel, d, new Vector3((n - 1) % 3 * .22f - .22f, .1f - (n - 1) / 3 * .18f, 0), .2f, () => Type(d));
+            int i = n;
+            Button(loginPanel, "", new Vector3(0, .35f - i * .22f, 0), 1.1f, () => Focus(i));
+            fieldText[i] = Label(loginPanel, Names[i], new Vector3(0, .35f - i * .22f, -.04f), Color.cyan);
         }
-        Button(loginPanel, "Clear", new Vector3(-.26f, -.44f, 0), .24f, () => { pin = ""; Refresh(); });
-        Button(loginPanel, "0", new Vector3(0, -.44f, 0), .2f, () => Type("0"));
-        Button(loginPanel, "Login", new Vector3(.26f, -.44f, 0), .24f, () => { if (!busy) StartCoroutine(Login()); });
+        Button(loginPanel, "Login", new Vector3(-.28f, -.35f, 0), .5f, () => { if (!busy) StartCoroutine(SignIn(false)); });
+        Button(loginPanel, "Register", new Vector3(.28f, -.35f, 0), .5f, () => { if (!busy) StartCoroutine(SignIn(true)); });
     }
 
-    void SetRole(string r) { role = r; Refresh(); }
-    void Type(string d) { if (pin.Length < 4) pin += d; Refresh(); }
-    void Refresh() => pinText.text = role + "  PIN: " + new string('*', pin.Length);
+    void Focus(int i)
+    {
+        active = i;
+        if (TouchScreenKeyboard.isSupported)
+            keyboard = TouchScreenKeyboard.Open(field[i], TouchScreenKeyboardType.Default, false, false, i == 2);
+    }
+
+    void Refresh(int i) => fieldText[i].text = field[i] == "" ? Names[i] : i == 2 ? new string('*', field[i].Length) : field[i];
     void Say(string text, Color c) { status.text = text; status.color = c; }
 
-    IEnumerator Login()
+    UnityWebRequest Send(string path, string body)
     {
-        if (pin.Length != 4) { Say("Error: PIN must be 4 digits", Color.red); yield break; }
+        var req = body == null ? UnityWebRequest.Get(apiUrl + path) : UnityWebRequest.Post(apiUrl + path, body, "application/json");
+        if (token != null) req.SetRequestHeader("Authorization", "Bearer " + token);
+        req.timeout = 10;
+        return req;
+    }
+
+    IEnumerator SignIn(bool register)
+    {
+        if (!field[1].Contains("@") || field[2].Length < 8) { Say("Please enter a valid email and a password (8+).", Color.red); yield break; }
         busy = true;
         Say("Loading...", Color.yellow);
-
-        string url = apiUrl;
-        if (string.IsNullOrEmpty(url))
+        var creds = JsonUtility.ToJson(new Creds { username = field[0], email = field[1], password = field[2] });
+        using (var req = Send(register ? "/api/auth/register" : "/api/auth/login", creds))
         {
-            url = Path.Combine(Application.streamingAssetsPath, "heart.json");
-            if (!url.Contains("://")) url = new System.Uri(url).AbsoluteUri; // Android already has jar:
+            yield return req.SendWebRequest();
+            if (req.result != UnityWebRequest.Result.Success)
+            {
+                busy = false;
+                Say(req.responseCode == 401 ? "Wrong email or password." : req.responseCode == 409 ? "This email is already registered."
+                    : req.responseCode == 400 ? "Please check your details." : "Cannot reach the server. Try again.", Color.red);
+                yield break;
+            }
+            if (register) { busy = false; Say("Your account was created. Please log in.", Color.green); yield break; }
+            token = JsonUtility.FromJson<Session>(req.downloadHandler.text).accessToken;
         }
-
-        using (var req = UnityWebRequest.Get(url))
+        using (var req = Send("/api/heart-parts", null))
         {
-            req.timeout = 10;
             yield return req.SendWebRequest();
             busy = false;
-            if (req.result != UnityWebRequest.Result.Success) { Say("Error: could not load data", Color.red); yield break; }
-            try { data = JsonUtility.FromJson<Data>(req.downloadHandler.text); }
-            catch (System.Exception) { data = null; }
+            if (req.result != UnityWebRequest.Result.Success) { Say("Error: could not load content", Color.red); yield break; }
+            data = JsonUtility.FromJson<Data>("{\"parts\":" + req.downloadHandler.text + "}");
         }
-
-        if (data == null || data.users == null || data.parts == null) { Say("Error: invalid data", Color.red); yield break; }
-        if (!System.Array.Exists(data.users, u => u.role == role && u.pin == pin))
-        { Say("Error: wrong PIN", Color.red); pin = ""; Refresh(); yield break; }
-
         Destroy(loginPanel.gameObject);
         buttons.Clear();
-        ShowHeart();
-        Say("Success! Logged in as " + role, Color.green);
+        ShowMainMenu();
+    }
+
+    void ShowMainMenu()
+    {
+        var main = new GameObject("MainMenu").transform;
+        main.position = new Vector3(0, 0, 2);
+        System.Action<bool> open = demo =>
+        {
+            buttons.Clear();
+            Destroy(main.gameObject);
+            ShowHeart();
+            if (demo) AskPin();
+        };
+        Button(main, "Explore heart", new Vector3(0, .15f, 0), .8f, () => open(false));
+        Button(main, "Guided demo", new Vector3(0, -.1f, 0), .8f, () => open(true));
+        Say("Main menu", Color.green);
     }
 
     void ShowHeart()
@@ -133,14 +162,55 @@ public class HeartApp : MonoBehaviour, IHeartObserver
         heart.Build();
         selection.Subscribe(heart);
         info.text = "Select a part";
+
+        var menu = new GameObject("Menu").transform;
+        menu.position = new Vector3(0, -.85f, 2);
+        string[] names = { "Zoom +", "Zoom -", "Reset", "Start", "Pause", "Restart", "Stop", "Demo" };
+        System.Action[] actions = {
+            () => Zoom(1.15f), () => Zoom(1 / 1.15f),
+            () => { pivot.localScale = Vector3.one; pivot.rotation = Quaternion.identity; },
+            heart.Play, heart.Pause, heart.Restart, heart.Stop, AskPin };
+        for (int i = 0; i < names.Length; i++)
+            Button(menu, names[i], new Vector3(i % 4 * .42f - .63f, -(i / 4) * .19f, 0), .4f, actions[i]);
     }
+
+    void Zoom(float k) => pivot.localScale = Vector3.one * Mathf.Clamp(pivot.localScale.x * k, .5f, 2f);
+
+    void AskPin()
+    {
+        if (pinPanel != null) return;
+        pin = "";
+        pinPanel = new GameObject("Pin").transform;
+        pinPanel.position = new Vector3(1.05f, -.2f, 1.9f);
+        pinText = Label(pinPanel, "PIN:", new Vector3(0, .2f, 0), Color.cyan);
+        for (int n = 0; n <= 9; n++)
+        {
+            string d = n.ToString();
+            Button(pinPanel, d, new Vector3(n % 5 * .15f - .3f, -(n / 5) * .18f, 0), .13f, () => TypePin(d));
+        }
+    }
+
+    void TypePin(string d)
+    {
+        pin += d;
+        pinText.text = "PIN: " + new string('*', pin.Length);
+        if (pin.Length < 4) return;
+        Destroy(pinPanel.gameObject); pinPanel = null;
+        if (pin != demoPin) { Say("Wrong PIN: student mode", Color.red); return; }
+        step = 0; heart.Restart(); NextStep();
+        Button(new GameObject("Next").transform, "Next step", new Vector3(1.05f, -.5f, 2), .45f, NextStep);
+    }
+
+    void NextStep() { selection.Select(Demo[step]); step = (step + 1) % Demo.Length; }
 
     // Observer: info panel
     public void OnPartSelected(string id)
     {
-        var p = System.Array.Find(data.parts, x => x.id == id);
-        if (p != null) info.text = p.name + "\n\n" + p.info;
+        var p = System.Array.Find(data.parts, x => x.modelReference == id);
+        info.text = p == null ? "No information" : p.name + "\n\n" + Wrap(p.description) + "\n" + Wrap(p.function);
     }
+
+    static string Wrap(string s) => System.Text.RegularExpressions.Regex.Replace(s, "(.{1,28})(\\s+|$)", "$1\n");
 
     void Click(Ray ray)
     {
@@ -151,6 +221,19 @@ public class HeartApp : MonoBehaviour, IHeartObserver
 
     void Update()
     {
+        if (loginPanel != null)
+        {
+            if (keyboard != null) { field[active] = keyboard.text; Refresh(active); }
+            else if (Input.inputString.Length > 0)
+            {
+                foreach (char c in Input.inputString)
+                {
+                    if (c == '\b') { if (field[active].Length > 0) field[active] = field[active].Substring(0, field[active].Length - 1); }
+                    else if (!char.IsControl(c)) field[active] += c;
+                }
+                Refresh(active);
+            }
+        }
         float turn = 0;
         var head = InputDevices.GetDeviceAtXRNode(XRNode.CenterEye);
         var hand = InputDevices.GetDeviceAtXRNode(XRNode.RightHand);
