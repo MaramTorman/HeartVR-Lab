@@ -1,0 +1,13 @@
+<!doctype html><meta charset="utf-8"><meta name="viewport" content="width=device-width">
+<title>HeartVR Admin</title>
+<style>body{font-family:sans-serif;max-width:600px;margin:auto;padding:16px}input,select,textarea,button{width:100%;box-sizing:border-box;margin:4px 0;padding:8px}li{margin:8px 0}li button{width:auto;margin-left:8px}</style>
+<h1>HeartVR Admin</h1><p id="msg"></p>
+<form id="login"><input name="email" type="email" placeholder="Email" required><input name="password" type="password" placeholder="Password" required><button>Log in</button></form>
+<div id="panel" hidden>
+<form id="part"><input name="id" type="hidden"><input name="name" placeholder="Name" required>
+<select name="partType"><option>chamber</option><option>valve</option><option>vessel</option></select>
+<textarea name="description" placeholder="Location / description" required></textarea>
+<textarea name="function" placeholder="Function" required></textarea>
+<input name="modelReference" placeholder="Model code, e.g. LV"><button>Save</button><button type="reset">Clear</button></form>
+<ul id="list"></ul></div>
+<script src="admin.js"></script>
