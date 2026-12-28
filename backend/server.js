@@ -1,13 +1,9 @@
- const express = require('express');
+const { PrismaClient } = require('@prisma/client');
+const createApp = require('./src/app');
+const { userRepository, heartPartRepository } = require('./src/repositories');
 
-const app = express();
-
-const PORT = 3000;
-
-app.get('/', (req, res) => {
-    res.send('Welcome to HeartVR Lab!');
-});
-
-app.listen(PORT, () => {
-    console.log(`Server is running on port ${PORT}`);
-}); 
+if (!process.env.JWT_SECRET) throw new Error('JWT_SECRET is missing');
+const db = new PrismaClient();
+const app = createApp({ users: userRepository(db), parts: heartPartRepository(db) });
+const port = process.env.PORT || 3000;
+app.listen(port, () => console.log(`Server is running on port ${port}`));
