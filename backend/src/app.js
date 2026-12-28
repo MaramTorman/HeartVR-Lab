@@ -21,7 +21,10 @@ module.exports = ({ users, parts }) => {
   r.get('/:id', async (req, res) => res.json(await heart.get(req.params.id)));
   r.post('/', requireAdmin, async (req, res) => res.status(201).json(await heart.create(req.body)));
   r.put('/:id', requireAdmin, async (req, res) => res.json(await heart.update(req.params.id, req.body)));
-  r.delete('/:id', requireAdmin, async (req, res) => { await heart.remove(req.params.id); res.status(204).end(); });
+  r.delete('/:id', requireAdmin, async (req, res) => {
+    await heart.remove(req.params.id);
+    res.status(204).end();
+  });
   app.use('/api/heart-parts', r);
 
   app.use(errorHandler);

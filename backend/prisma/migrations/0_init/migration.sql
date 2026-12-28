@@ -1,4 +1,3 @@
-
 CREATE TYPE "Role" AS ENUM ('STUDENT', 'ADMIN');
 CREATE TABLE "User" (
   "id" TEXT NOT NULL, "username" VARCHAR(50) NOT NULL, "email" VARCHAR(255) NOT NULL,
